@@ -130,6 +130,15 @@ def test_reversal_flow(env):
     assert len(c.get("/clients/c1/transactions", headers=H(k["a"])).json()["transactions"]) == 2
 
 
+def test_reversal_allowed_even_if_funds_spent(env):
+    c, k = env
+    tid = c.post("/transactions", json=tx(amount="100.00"), headers=H(k["a"])).json()["transaction"]["id"]
+    c.post("/transactions", json=tx(type="withdrawal", amount="100.00"), headers=H(k["a"]))
+    r = c.post(f"/transactions/{tid}/reverse", headers=H(k["a"]))
+    assert r.status_code == 201
+    assert c.get("/clients/c1/balance", headers=H(k["a"])).json()["balances"] == {"USD": "-100.00"}
+
+
 def test_as_of_balance(env):
     c, k = env
     c.post("/transactions", json=tx(effective_date="2025-01-10", amount="100.00"), headers=H(k["a"]))

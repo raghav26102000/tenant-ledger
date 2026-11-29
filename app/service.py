@@ -103,8 +103,9 @@ def balances(conn, firm_id, client_ref, as_of=None) -> dict:
     return {r["currency"]: fmt(r["s"], r["currency"]) for r in conn.execute(q, args)}
 
 
-def insert(conn, firm_id, actor, v, reverses_id=None):
-    """Must run inside write_tx. Returns (status, row). All checks precede the INSERT."""
+def insert(conn, firm_id, actor, v, reverses_id=None, allow_overdraft=False):
+    """Must run inside write_tx. Returns (status, row). All checks precede the INSERT.
+    allow_overdraft is only for reversals: a correction must never be blockable."""
     if v["external_id"]:
         ex = conn.execute("SELECT * FROM transactions WHERE firm_id=? AND external_id=?",
                           (firm_id, v["external_id"])).fetchone()
@@ -115,7 +116,7 @@ def insert(conn, firm_id, actor, v, reverses_id=None):
                 raise RowError("external_id already used with a different payload")
             return "duplicate", ex
 
-    if v["signed_minor"] < 0:
+    if v["signed_minor"] < 0 and not allow_overdraft:
         if balance(conn, firm_id, v["client_ref"], v["currency"]) + v["signed_minor"] < 0:
             raise RowError("insufficient funds")
 
@@ -155,7 +156,7 @@ def reverse(conn, firm_id, actor, txn_id, reason):
              signed_minor=-orig["signed_minor"], currency=orig["currency"],
              effective_date=date.today().isoformat(), external_id=None,
              memo=f"reversal of {txn_id}: {reason or 'no reason given'}"[:500])
-    _, row = insert(conn, firm_id, actor, v, reverses_id=txn_id)
+    _, row = insert(conn, firm_id, actor, v, reverses_id=txn_id, allow_overdraft=True)
     audit(conn, firm_id, actor, "txn.reverse", {"original": txn_id, "reversal": row["id"]})
     return row
 
